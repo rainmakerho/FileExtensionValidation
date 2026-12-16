@@ -177,7 +177,12 @@ namespace FileExtensionValidation
         { ".M4V", new List<(byte[], int, int, byte[])>{ (new byte[] { 0x66, 0x74, 0x79, 0x70, 0x6D, 0x70, 0x34, 0x32 }, 4, 0, new byte[] { }),
                                            (new byte[] { 0x66, 0x74, 0x79, 0x70, 0x4D, 0x34, 0x56, 0x20 }, 4, 0, new byte[] { })
                                 }
-                                }
+                                },
+        { ".MSI", new List<(byte[], int, int, byte[])>
+                    {
+                        (new byte[] { 0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1 }, 0, 0, new byte[] { })
+                    }
+        }
         };
         
         public static bool IsValidFileExtension(string fileName, byte[] fileData, byte[] allowedChars)
@@ -241,6 +246,15 @@ namespace FileExtensionValidation
                     flag = secondFileSig.SequenceEqual(secondSignature);
                 }
                 if (flag) break;
+            }
+
+            if (flag)
+            {
+                if (ext == ".MSI")
+                    return IsMsiFile(fileData);
+
+                if (ext == ".DOC" || ext == ".XLS" || ext == ".PPT")
+                    return !IsMsiFile(fileData);
             }
 
             return flag;
@@ -309,7 +323,71 @@ namespace FileExtensionValidation
                 if (flag) break;
             }
 
+            if (flag)
+            {
+                if (ext == ".MSI")
+                    return IsMsiFile(fs);
+
+                if (ext == ".DOC" || ext == ".XLS" || ext == ".PPT")
+                    return !IsMsiFile(fs);
+            }
+
             return flag;
+        }
+
+        private static bool IsMsiFile(byte[] fileData)
+        {
+            using (var stream = new MemoryStream(fileData, false))
+                return IsMsiFile(stream);
+        }
+
+        private static bool IsMsiFile(Stream stream)
+        {
+            long originalPosition = stream.Position;
+
+            try
+            {
+                if (stream.Length < 512)
+                    return false;
+
+                using (var reader = new BinaryReader(stream, Encoding.UTF8, true))
+                {
+                    stream.Position = 0;
+                    byte[] oleSignature = { 0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1 };
+
+                    if (!reader.ReadBytes(oleSignature.Length).SequenceEqual(oleSignature))
+                        return false;
+
+                    stream.Position = 30;
+                    int sectorShift = reader.ReadUInt16();
+                    if (sectorShift != 9 && sectorShift != 12)
+                        return false;
+
+                    stream.Position = 48;
+                    uint directorySectorId = reader.ReadUInt32();
+                    long directoryOffset = ((long)directorySectorId + 1) * (1L << sectorShift);
+                    if (directoryOffset + 128 > stream.Length)
+                        return false;
+
+                    stream.Position = directoryOffset + 66;
+                    if (reader.ReadByte() != 5)
+                        return false;
+
+                    stream.Position = directoryOffset + 80;
+                    byte[] clsidBytes = reader.ReadBytes(16);
+                    if (clsidBytes.Length != 16)
+                        return false;
+
+                    Guid clsid = new Guid(clsidBytes);
+                    return clsid == new Guid("000C1084-0000-0000-C000-000000000046")
+                        || clsid == new Guid("000C1082-0000-0000-C000-000000000046")
+                        || clsid == new Guid("000C1086-0000-0000-C000-000000000046");
+                }
+            }
+            finally
+            {
+                stream.Position = originalPosition;
+            }
         }
     }
 }
