@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using OpenMcdf;
 
 namespace FileExtensionValidation
 {
@@ -201,6 +202,21 @@ namespace FileExtensionValidation
 
             ext = ext.ToUpperInvariant();
 
+            if (ext == ".DOC" || ext == ".XLS" || ext == ".PPT")
+            {
+                using (var stream = new MemoryStream(fileData, false))
+                    return IsLegacyOfficeFile(ext, stream);
+            }
+
+            if (DocumentPackageValidator.Supports(ext))
+            {
+                using (var stream = new MemoryStream(fileData, false))
+                    return DocumentPackageValidator.IsValid(ext, stream);
+            }
+
+            if (ext == ".AVI" || ext == ".WAV")
+                return IsRiffFile(ext, fileData);
+
             if (ext.Equals(".TXT") || ext.Equals(".CSV") || ext.Equals(".PRN"))
             {
                 foreach (byte b in fileData)
@@ -252,9 +268,6 @@ namespace FileExtensionValidation
             {
                 if (ext == ".MSI")
                     return IsMsiFile(fileData);
-
-                if (ext == ".DOC" || ext == ".XLS" || ext == ".PPT")
-                    return !IsMsiFile(fileData);
             }
 
             return flag;
@@ -270,6 +283,27 @@ namespace FileExtensionValidation
             }
 
             ext = ext.ToUpperInvariant();
+
+            if (ext == ".DOC" || ext == ".XLS" || ext == ".PPT")
+                return IsLegacyOfficeFile(ext, fs);
+
+            if (DocumentPackageValidator.Supports(ext))
+                return DocumentPackageValidator.IsValid(ext, fs);
+
+            if (ext == ".AVI" || ext == ".WAV")
+            {
+                long originalPosition = fs.Position;
+                try
+                {
+                    fs.Position = 0;
+                    using (var reader = new BinaryReader(fs, Encoding.UTF8, true))
+                        return IsRiffFile(ext, reader.ReadBytes(12));
+                }
+                finally
+                {
+                    fs.Position = originalPosition;
+                }
+            }
 
             if (ext.Equals(".TXT") || ext.Equals(".CSV") || ext.Equals(".PRN"))
             {
@@ -327,12 +361,118 @@ namespace FileExtensionValidation
             {
                 if (ext == ".MSI")
                     return IsMsiFile(fs);
-
-                if (ext == ".DOC" || ext == ".XLS" || ext == ".PPT")
-                    return !IsMsiFile(fs);
             }
 
             return flag;
+        }
+
+        private static bool IsRiffFile(string extension, byte[] header)
+        {
+            if (header.Length < 12)
+                return false;
+            string form = extension == ".AVI" ? "AVI " : "WAVE";
+            return Encoding.ASCII.GetString(header, 0, 4) == "RIFF"
+                && Encoding.ASCII.GetString(header, 8, 4) == form;
+        }
+
+        private static bool IsLegacyOfficeFile(string extension, Stream stream)
+        {
+            long originalPosition = stream.Position;
+            try
+            {
+                stream.Position = 0;
+                using (var reader = new BinaryReader(stream, Encoding.UTF8, true))
+                {
+                    byte[] signature = reader.ReadBytes(8);
+                    if (!signature.SequenceEqual(new byte[] { 0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1 }))
+                    {
+                        // BIFF workbooks may also be stored without an OLE container.
+                        return extension == ".XLS" && IsWorkbookHeader(signature, stream.Length);
+                    }
+                }
+
+                using (var storage = RootStorage.Open(stream, StorageModeFlags.LeaveOpen))
+                {
+                    if (extension == ".DOC")
+                    {
+                        if (!storage.TryOpenStream("WordDocument", out var word))
+                            return false;
+                        using (word)
+                        using (var reader = new BinaryReader(word, Encoding.UTF8, true))
+                        {
+                            if (word.Length < 32 || reader.ReadUInt16() != 0xA5EC || reader.ReadUInt16() < 0x00C1)
+                                return false;
+                            word.Position = 10;
+                            ushort flags = reader.ReadUInt16();
+                            ushort compatibleVersion = reader.ReadUInt16();
+                            if ((flags & 0x1000) == 0 || (compatibleVersion != 0x00BF && compatibleVersion != 0x00C1))
+                                return false;
+                            string tableName = (flags & 0x0200) != 0 ? "1Table" : "0Table";
+                            if (!storage.TryOpenStream(tableName, out var table))
+                                return false;
+                            using (table)
+                                return table.Length > 0;
+                        }
+                    }
+
+                    if (extension == ".XLS")
+                    {
+                        if (!storage.TryOpenStream("Workbook", out var workbook) &&
+                            !storage.TryOpenStream("Book", out workbook))
+                            return false;
+                        using (workbook)
+                        using (var reader = new BinaryReader(workbook, Encoding.UTF8, true))
+                            return IsWorkbookHeader(reader.ReadBytes(8), workbook.Length);
+                    }
+
+                    if (!storage.TryOpenStream("PowerPoint Document", out var presentation))
+                        return false;
+                    using (presentation)
+                    {
+                        if (presentation.Length < 8 || !storage.TryOpenStream("Current User", out var currentUser))
+                            return false;
+                        using (currentUser)
+                        using (var reader = new BinaryReader(currentUser, Encoding.UTF8, true))
+                        {
+                            if (currentUser.Length < 28 || reader.ReadUInt16() != 0 || reader.ReadUInt16() != 0x0FF6)
+                                return false;
+                            uint recordLength = reader.ReadUInt32();
+                            uint size = reader.ReadUInt32();
+                            uint token = reader.ReadUInt32();
+                            uint editOffset = reader.ReadUInt32();
+                            return recordLength >= 20 && recordLength <= currentUser.Length - 8 && size == 20
+                                && (token == 0xE391C05F || token == 0xF3D1C4DF)
+                                && editOffset <= presentation.Length - 8;
+                        }
+                    }
+                }
+            }
+            catch (OpenMcdf.FileFormatException)
+            {
+                return false;
+            }
+            catch (EndOfStreamException)
+            {
+                return false;
+            }
+            finally
+            {
+                stream.Position = originalPosition;
+            }
+        }
+
+        private static bool IsWorkbookHeader(byte[] header, long length)
+        {
+            if (header.Length < 8)
+                return false;
+            ushort type = (ushort)(header[0] | header[1] << 8);
+            ushort size = (ushort)(header[2] | header[3] << 8);
+            ushort version = (ushort)(header[4] | header[5] << 8);
+            ushort substream = (ushort)(header[6] | header[7] << 8);
+            return (type == 0x0809 || type == 0x0409 || type == 0x0209 || type == 0x0009)
+                && size >= 4 && size <= length - 4
+                && (version == 0x0600 || version == 0x0500 || version == 0x0400 || version == 0x0300 || version == 0x0200)
+                && (substream == 0x0005 || substream == 0x0010);
         }
 
         private static bool IsMsiFile(byte[] fileData)
