@@ -250,6 +250,33 @@ namespace FileExtensionValidation.Test
         }
 
         [TestMethod]
+        public void Should_Validate_MSI_And_Reject_It_As_Old_Office()
+        {
+            byte[] msiData = CreateMsiFileData();
+            Assert.IsTrue(FileExtensionValidator.IsValidFileExtension("setup.msi", msiData, null));
+
+            string tempFile = Path.GetTempFileName();
+            try
+            {
+                File.WriteAllBytes(tempFile, msiData);
+                using (var fs = File.OpenRead(tempFile))
+                {
+                    Assert.IsTrue(FileExtensionValidator.IsValidFileExtension("setup.msi", fs, null));
+
+                    foreach (string extension in new[] { ".doc", ".xls", ".ppt" })
+                    {
+                        Assert.IsFalse(FileExtensionValidator.IsValidFileExtension("setup" + extension, msiData, null));
+                        Assert.IsFalse(FileExtensionValidator.IsValidFileExtension("setup" + extension, fs, null));
+                    }
+                }
+            }
+            finally
+            {
+                File.Delete(tempFile);
+            }
+        }
+
+        [TestMethod]
         public void Should_True_Validate_DOCX()
         {
             var fileName = "9.docx";
@@ -920,6 +947,22 @@ namespace FileExtensionValidation.Test
             var isValidFileExtension = FileExtensionValidator.IsValidFileExtension(fileName, fs, null);
 
             Assert.IsTrue(isValidFileExtension);
+        }
+
+        private static byte[] CreateMsiFileData()
+        {
+            var fileData = new byte[1024];
+            byte[] oleSignature = { 0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1 };
+            Array.Copy(oleSignature, fileData, oleSignature.Length);
+            fileData[30] = 9;
+            fileData[512 + 66] = 5;
+            Array.Copy(
+                new Guid("000C1084-0000-0000-C000-000000000046").ToByteArray(),
+                0,
+                fileData,
+                512 + 80,
+                16);
+            return fileData;
         }
 
     }

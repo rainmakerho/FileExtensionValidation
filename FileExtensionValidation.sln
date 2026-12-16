@@ -1,7 +1,7 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
-# Visual Studio Version 16
-VisualStudioVersion = 16.0.30204.135
+# Visual Studio Version 18
+VisualStudioVersion = 18.13.12511.8
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FileExtensionValidation", "FileExtensionValidation\FileExtensionValidation.csproj", "{F52C7A6F-9149-4BE8-8C9F-2BF9B2AC5E41}"
 EndProject

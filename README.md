@@ -44,6 +44,10 @@ var isValidFileExtension = FileExtensionValidator.IsValidFileExtension(fileName,
 
 >註:如果不在驗證的檔案清單中，預設會回傳 False 哦!
 
+`.doc`、`.xls`、`.ppt` 使用 OpenMcdf 解析 OLE 容器並檢查各自的資料流；Word 額外檢查 FibBase 標頭與其指定的 Table 資料流。`.docx`、`.xlsx`、`.pptx` 驗證 ZIP 套件的根關聯與主要文件內容類型；`.odt`、`.ods`、`.odp`、`.odg`、`.odf` 驗證 OpenDocument 的 mimetype 與內容項目。`.avi` 與 `.wav` 會檢查 RIFF 格式類型。
+
+上述檢查是基本格式識別，不是完整文件解析或惡意程式掃描；加密的 OOXML、損毀或不符合這些結構的檔案可能被拒絕。為限制資源使用，ZIP 文件套件最多允許 10,000 個項目，OOXML 關聯和內容類型 XML 各限 1 MiB，讀取 XML 時最多處理 1,048,576 個字元。`.zip`、`.mp4`、`.mov` 等其他格式仍以標頭識別，無法保證區分共用容器或標頭的所有格式。
+
 ## 目前 Support 的附檔名
 
 | 附檔名

@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <TargetFrameworks>netstandard2.0;net462</TargetFrameworks>
-    <Version>1.0.0.2</Version>
+    <Version>26.12.16</Version>
     <PackageProjectUrl>https://github.com/rainmakerho/FileExtensionValidation</PackageProjectUrl>
     <SignAssembly>true</SignAssembly>
     <AssemblyOriginatorKeyFile>FileExtensionValidation.snk</AssemblyOriginatorKeyFile>
@@ -14,6 +14,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="OpenMcdf" Version="3.1.4" />
     <PackageReference Include="System.ValueTuple" Version="4.5.0" />
   </ItemGroup>
 
